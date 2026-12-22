@@ -46,7 +46,7 @@ Global Const $VAETTIRS_FARM_INFORMATIONS = 'For best results, have :' & @CRLF _
 	& '- Spear/Sword/Axe +5 energy of Enchanting (20% longer enchantments duration)' & @CRLF _
 	& '- Cupcakes' & @CRLF _
 	& 'Recommended to have maxed out Norn title. If not maxed out then this farm is good for raising Norn rank' & @CRLF _
-	& 'Vaettir farm can be a good way to max out survivor title' & @CRLF _
+	& 'Vaettir farm can be a good way to max out survivor title: bot travels to Longeyes Ledge when health drops below 100 (except Monk 55hp)' & @CRLF _
 	& 'You can run this farm as Assassin or Mesmer or Monk or Elementalist. Bot will set up build automatically for these professions' & @CRLF _
 	& 'This farm bot is based on below articles:' & @CRLF _
 	& 'https://gwpvx.fandom.com/wiki/Build:A/Me_Vaettir_Farm' & @CRLF _
@@ -55,6 +55,9 @@ Global Const $VAETTIRS_FARM_INFORMATIONS = 'For best results, have :' & @CRLF _
 	& 'https://gwpvx.fandom.com/wiki/Build:E/Me_Obsidian_Flesh_Vaettir_Farmer'
 ; Average duration ~ 3m40 ~ First run is 6m30s with setup and run
 Global Const $VAETTIRS_FARM_DURATION = 4 * 60 * 1000
+
+Global Const $VAETTIRS_LOW_HEALTH_THRESHOLD = 100
+Global Const $VAETTIRS_LOW_HEALTH_CHECK_INTERVAL = 100
 
 ; Skill numbers declared to make the code WAY more readable (UseSkillEx($VAETTIR_SHADOWFORM) is better than UseSkillEx(2))
 Global Const $VAETTIR_DEADLY_PARADOX			= 1
@@ -111,9 +114,36 @@ Func VaettirsFarm()
 	ElseIf $vaettirs_farm_setup Then
 		$vaettirs_farm_setup = False
 	EndIf
+	Local $result = $PAUSE
+	AdlibRegister('VaettirsLowHealthMonitor', $VAETTIRS_LOW_HEALTH_CHECK_INTERVAL)
 	; No setup, let's set it all up
-	If Not $vaettirs_farm_setup And SetupVaettirsFarm() == $FAIL Then Return $PAUSE
-	Return VaettirsFarmLoop()
+	If $vaettirs_farm_setup Or SetupVaettirsFarm() <> $FAIL Then $result = VaettirsFarmLoop()
+	AdlibUnRegister('VaettirsLowHealthMonitor')
+	Return $result
+EndFunc
+
+
+;~ Runs asynchronously: the interrupted farm code resumes in the outpost afterwards, and has to bail out using VaettirsIsInOutpost
+Func VaettirsLowHealthMonitor()
+	; Monk 55hp is always below the threshold
+	If $vaettirs_player_profession == $ID_MONK Then Return
+	Local $mapID = GetMapID()
+	If $mapID <> $ID_JAGA_MORAINE And $mapID <> $ID_BJORA_MARCHES Then Return
+	Local $health = GetHealth()
+	; Health is 0 when dead or when the map is loading
+	If $health < 1 Or $health >= $VAETTIRS_LOW_HEALTH_THRESHOLD Then Return
+	Notice('Health dropped to ' & Round($health) & ', escaping to Longeyes Ledge')
+	TravelToOutpost($ID_LONGEYES_LEDGE, $district_name)
+EndFunc
+
+
+Func VaettirsIsInOutpost()
+	Return GetMapID() == $ID_LONGEYES_LEDGE
+EndFunc
+
+
+Func VaettirsShouldPickItem($item)
+	Return Not VaettirsIsInOutpost() And DefaultShouldPickItem($item)
 EndFunc
 
 
@@ -260,7 +290,7 @@ Func RunAcrossBjoraMarches($X, $Y)
 	Local $target
 	Local $me = GetMyAgent()
 	While GetDistanceToPoint($me, $X, $Y) > $RANGE_NEARBY
-		If IsPlayerDead() Then Return $FAIL
+		If IsPlayerDead() Or VaettirsIsInOutpost() Then Return $FAIL
 		$target = GetNearestEnemyToAgent($me)
 
 		If GetDistance($me, $target) < 1300 And GetEnergy() > 20 Then VaettirsCheckBuffs()
@@ -309,6 +339,8 @@ Func VaettirsFarmLoop()
 			EndIf
 		WEnd
 	EndIf
+
+	If VaettirsIsInOutpost() Then Return $FAIL
 
 	RezoneToJagaMoraine($result)
 	Return $result
@@ -376,6 +408,7 @@ Func AggroAllMobs()
 
 	Info('Waiting for left ball')
 	VaettirsSleepAndStayAlive(12000)
+	If VaettirsIsInOutpost() Then Return $FAIL
 	If $vaettirs_player_profession <> $ID_ELEMENTALIST Then
 		$target = GetNearestEnemyToAgent(GetMyAgent())
 		If GetDistance(GetMyAgent(), $target) < $RANGE_SPELLCAST Then
@@ -393,6 +426,7 @@ Func AggroAllMobs()
 
 	Info('Waiting for right ball')
 	VaettirsSleepAndStayAlive(15000)
+	If VaettirsIsInOutpost() Then Return $FAIL
 	$target = GetNearestEnemyToAgent(GetMyAgent())
 	If $vaettirs_player_profession <> $ID_ELEMENTALIST Then
 		If GetDistance(GetMyAgent(), $target) < $RANGE_SPELLCAST Then
@@ -410,11 +444,12 @@ Func AggroAllMobs()
 	; Final spot needs to be precise to avoid losing aggro (we need a right wall block)
 	MoveTo(12480, -17336, 0)
 
-	Return IsPlayerAlive() ? $SUCCESS : $FAIL
+	Return (IsPlayerAlive() And Not VaettirsIsInOutpost()) ? $SUCCESS : $FAIL
 EndFunc
 
 
 Func VaettirsMoveAndSurvive($destinationX, $destinationY)
+	If VaettirsIsInOutpost() Then Return $FAIL
 	Local $result = Null
 	Switch $vaettirs_player_profession
 		Case $ID_ASSASSIN, $ID_MESMER, $ID_MONK
@@ -424,13 +459,13 @@ Func VaettirsMoveAndSurvive($destinationX, $destinationY)
 	EndSwitch
 	If $result == $SUCCESS Then Return $SUCCESS
 	; If no success when moving, either we died (the end) or we were bodyblocked
-	If IsPlayerDead() Then Return $FAIL
+	If IsPlayerDead() Or VaettirsIsInOutpost() Then Return $FAIL
 
 	; When playing as Elementalist or other professions that do not have deaths charge or heart of shadow skills, then fight Vaettirs wherever player got surrounded and stuck
 	VaettirsKillSequence()
-	If IsPlayerDead() Then Return $FAIL
+	If IsPlayerDead() Or VaettirsIsInOutpost() Then Return $FAIL
 	Info('Picking up loot')
-	PickUpItems(VaettirsStayAlive)
+	PickUpItems(VaettirsStayAlive, VaettirsShouldPickItem)
 	Return $SUCCESS
 EndFunc
 
@@ -438,7 +473,7 @@ EndFunc
 ;~ Wait while staying alive at the same time (like Sleep(..), but without the dying part)
 Func VaettirsSleepAndStayAlive($waitingTime)
 	Local $timer = TimerInit()
-	While TimerDiff($timer) < $waitingTime And IsPlayerAlive()
+	While TimerDiff($timer) < $waitingTime And IsPlayerAlive() And Not VaettirsIsInOutpost()
 		RandomSleep(100)
 		VaettirsStayAlive()
 	WEnd
@@ -588,6 +623,7 @@ Func VaettirsKillSequence()
 			VaettirsStayAlive()
 			If IsPlayerDead() Then Return $FAIL
 	WEnd
+	If VaettirsIsInOutpost() Then Return $FAIL
 
 	Info('Killing Vaettirs')
 	Switch $vaettirs_player_profession
@@ -596,10 +632,10 @@ Func VaettirsKillSequence()
 		Case $ID_MONK
 			KillVaettirsUsingSmitingSkills()
 	EndSwitch
-	If IsPlayerDead() Then Return $FAIL
+	If IsPlayerDead() Or VaettirsIsInOutpost() Then Return $FAIL
 	Sleep(1000)
 	Info('Picking up loot')
-	PickUpItems(VaettirsStayAlive)
+	PickUpItems(VaettirsStayAlive, VaettirsShouldPickItem)
 	Return $SUCCESS
 EndFunc
 
@@ -669,10 +705,14 @@ Func RezoneToJagaMoraine($result)
 		VaettirsMoveAndSurvive(12289, -17700)
 		VaettirsMoveAndSurvive(15318, -20351)
 	EndIf
+	If VaettirsIsInOutpost() Then Return
 	MoveTo(15600, -20500)
+	If VaettirsIsInOutpost() Then Return
 	Move(16250, -20531)
 	WaitMapLoading($ID_BJORA_MARCHES)
+	If VaettirsIsInOutpost() Then Return
 	MoveTo(-19968, 5564)
+	If VaettirsIsInOutpost() Then Return
 	Move(-20500, 5600)
 	WaitMapLoading($ID_JAGA_MORAINE)
 	RandomSleep(1000)

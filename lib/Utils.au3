@@ -754,10 +754,12 @@ Func MoveAvoidingBodyBlock($destinationX, $destinationY, $options = $default_mov
 	Local $skillSlotDeathsCharge	= $options['skillSlotDeathsCharge'] <> Null ?	$options['skillSlotDeathsCharge'] : 0
 	$moveVariance = _Min(_Max($moveVariance, 0), $RANGE_NEARBY) ; $moveVariance in range [0;$RANGE_NEARBY]
 
+	Local $mapID = GetMapID()
 	Local $moveTimer = TimerInit()
 	MoveRadial($destinationX, $destinationY, $moveVariance)
 
 	While IsPlayerAlive() And GetDistanceToPoint(GetMyAgent(), $destinationX, $destinationY) > $RANGE_NEARBY
+		If GetMapID() <> $mapID Then Return $FAIL
 		If $movementRoutine <> Null Then $movementRoutine()
 		If TimerDiff($moveTimer) > $moveTimeout Then Return $FAIL
 

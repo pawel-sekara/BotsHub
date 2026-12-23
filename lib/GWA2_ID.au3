@@ -420,7 +420,7 @@ Global Const $ID_WEAKNESS	= 486
 
 
 #Region Allied NPCS
-Global Const $ID_THE_PURVEYOR				= 8057
+Global Const $ID_THE_PURVEYOR				= 9318
 #EndRegion Allied NPCS
 
 

@@ -45,6 +45,7 @@ Global Const $VAETTIRS_FARM_INFORMATIONS = 'For best results, have :' & @CRLF _
 	& '- In case of Obsidian Flesh Elementalist, recommended to have armor full with geomancer runes' & @CRLF _
 	& '- Spear/Sword/Axe +5 energy of Enchanting (20% longer enchantments duration)' & @CRLF _
 	& '- Cupcakes' & @CRLF _
+	& '- Purveyor''s Bell, to sell items in Jaga Moraine and only return to town when gold is full or nothing can be sold' & @CRLF _
 	& 'Recommended to have maxed out Norn title. If not maxed out then this farm is good for raising Norn rank' & @CRLF _
 	& 'Vaettir farm can be a good way to max out survivor title: bot travels to Longeyes Ledge when health drops below 100 (except Monk 55hp)' & @CRLF _
 	& 'You can run this farm as Assassin or Mesmer or Monk or Elementalist. Bot will set up build automatically for these professions' & @CRLF _

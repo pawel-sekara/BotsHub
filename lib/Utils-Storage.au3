@@ -32,6 +32,9 @@
 #include 'Utils-Storage.au3'
 
 
+; Merchants still take items when character gold is full (100k), but the excess gold is lost
+Global Const $MAX_GOLD_TO_SELL = 90000
+
 Global $trade_town = $ID_EYE_OF_THE_NORTH
 
 
@@ -78,15 +81,13 @@ Func InventoryManagementBeforeRun()
 	EndIf
 	If $cache['@sell.materials.something'] And (HasBasicMaterialsToTrade() Or HasRareMaterialsToTrade()) Then
 		TravelToOutpost($trade_town, $district_name)
-		; If we have more than 60k, we risk running into the situation we cannot sell because we're too rich, so we store some in xunlai
-		If GetGoldCharacter() > 60000 Then BalanceCharacterGold(10000)
+		ReduceCharacterGoldBeforeSelling()
 		If $cache['@sell.materials.basic.something'] And HasBasicMaterials() Then SellBasicMaterialsToMerchant()
 		If $cache['@sell.materials.rare.something'] And HasRareMaterials() Then SellRareMaterialsToMerchant()
 	EndIf
 	If $cache['@sell.something'] And HasItemsToSell() Then
 		TravelToOutpost($trade_town, $district_name)
-		; If we have more than 60k, we risk running into the situation we cannot sell because we're too rich, so we store some in xunlai
-		If GetGoldCharacter() > 60000 Then BalanceCharacterGold(10000)
+		ReduceCharacterGoldBeforeSelling()
 		SellItemsToMerchant()
 	EndIf
 	; Max gold in Xunlai chest is 1000 platinums
@@ -94,6 +95,20 @@ Func InventoryManagementBeforeRun()
 		If GetMapType() <> $ID_OUTPOST Then TravelToOutpost($trade_town, $district_name)
 		BalanceCharacterGold(10000)
 	EndIf
+	BuyItemsWithSurplusGold()
+	If $cache['@store.something'] Then
+		If GetMapType() <> $ID_OUTPOST Then TravelToOutpost($trade_town, $district_name)
+		StoreItemsInXunlaiStorage()
+	EndIf
+	ResetBotsSetups()
+	Return $PAUSE
+EndFunc
+
+
+;~ Buy lockpicks or rare materials with character gold above 10k
+Func BuyItemsWithSurplusGold()
+	; Clarity rename
+	Local $cache = $inventory_management_cache
 	; TODO: generalize this for all materials
 	If GetGoldCharacter() > 10000 Then
 		If $cache['Buy items.Lockpicks'] Then
@@ -107,12 +122,16 @@ Func InventoryManagementBeforeRun()
 			BuyRareMaterialFromMerchantUntilPoor($ID_GLOB_OF_ECTOPLASM, 10000, $ID_OBSIDIAN_SHARD)
 		EndIf
 	EndIf
-	If $cache['@store.something'] Then
-		If GetMapType() <> $ID_OUTPOST Then TravelToOutpost($trade_town, $district_name)
-		StoreItemsInXunlaiStorage()
-	EndIf
-	ResetBotsSetups()
-	Return $PAUSE
+EndFunc
+
+
+;~ If we have more than 60k, we risk reaching the 100k limit while selling
+Func ReduceCharacterGoldBeforeSelling()
+	If GetGoldCharacter() <= 60000 Then Return
+	BalanceCharacterGold(10000)
+	RandomSleep(1000)
+	; Deposit is refused when Xunlai chest is full of gold, spending is then the only way to make room
+	If GetGoldCharacter() > 60000 Then BuyItemsWithSurplusGold()
 EndFunc
 
 
@@ -829,6 +848,12 @@ Func SellItemsToMerchant($shouldSellItem = DefaultShouldSellItem, $dryRun = Fals
 	GoToNPC($merchant)
 	RandomSleep(250)
 
+	SellInventoryItems($shouldSellItem, $dryRun)
+EndFunc
+
+
+;~ Sell inventory items to the merchant whose window is currently open
+Func SellInventoryItems($shouldSellItem = DefaultShouldSellItem, $dryRun = False)
 	Local $item, $itemID
 	For $bagIndex = 1 To $bags_count
 		Local $bag = GetBag($bagIndex)
@@ -838,6 +863,10 @@ Func SellItemsToMerchant($shouldSellItem = DefaultShouldSellItem, $dryRun = Fals
 			If $itemID <> 0 Then
 				If $shouldSellItem($item) Then
 					If Not $dryRun Then
+						If GetGoldCharacter() >= $MAX_GOLD_TO_SELL Then
+							Notice('Character gold is almost full, stopping the sale')
+							Return
+						EndIf
 						SellItem($item, DllStructGetData($item, 'Quantity'))
 						RandomSleep(250)
 					EndIf
@@ -847,6 +876,64 @@ Func SellItemsToMerchant($shouldSellItem = DefaultShouldSellItem, $dryRun = Fals
 			EndIf
 		Next
 	Next
+EndFunc
+
+
+;~ Summon The Purveyor in an explorable area and sell items to it, up to the character gold limit
+Func SellItemsToPurveyor()
+	If IsPlayerDead() Then Return False
+	Local $goldBeforeSale = GetGoldCharacter()
+	If $goldBeforeSale >= $MAX_GOLD_TO_SELL Then
+		Info('Character gold is almost full, not summoning The Purveyor')
+		Return False
+	EndIf
+	Local $bagAndSlot = FindInStorages(1, $bags_count, $ID_PURVEYORS_BELL)
+	If $bagAndSlot[0] == 0 Then
+		Warn('No Purveyor''s Bell in inventory')
+		Return False
+	EndIf
+
+	; Clarity rename
+	Local $cache = $inventory_management_cache
+	If $cache['@identify.something'] And Not $cache['Store items.Unidentified gold items'] And HasUnidentifiedItems() Then IdentifyItems(False)
+	If Not HasItemsToSell(ShouldSellToPurveyor) Then
+		Info('Nothing can be sold to The Purveyor')
+		Return False
+	EndIf
+
+	Info('Summoning The Purveyor')
+	UseItemBySlot($bagAndSlot[0], $bagAndSlot[1])
+	Local $purveyor = Null
+	Local $deadlock = TimerInit()
+	While $purveyor == Null And TimerDiff($deadlock) < 10000
+		RandomSleep(500)
+		$purveyor = GetNearestNPCInRangeOfCoords(Null, Null, Null, $RANGE_SPELLCAST, IsPurveyor)
+	WEnd
+	If $purveyor == Null Then
+		Warn('The Purveyor did not appear')
+		Return False
+	EndIf
+	GoToNPC($purveyor)
+
+	Info('Selling items to The Purveyor')
+	SellInventoryItems(ShouldSellToPurveyor)
+	RandomSleep(500)
+	If GetGoldCharacter() <= $goldBeforeSale Then
+		Warn('Character gold did not increase after selling to The Purveyor')
+		Return False
+	EndIf
+	Return True
+EndFunc
+
+
+Func IsPurveyor($agent)
+	Return DllStructGetData($agent, 'ModelID') == $ID_THE_PURVEYOR
+EndFunc
+
+
+;~ Items selected for salvage are left out, because in town they are salvaged before the sale
+Func ShouldSellToPurveyor($item)
+	Return DefaultShouldSellItem($item) And Not DefaultShouldSalvageItem($item)
 EndFunc
 
 

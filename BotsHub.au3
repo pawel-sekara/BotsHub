@@ -290,9 +290,15 @@ Func RunFarmLoop()
 			If $resetRequired Then ResetBotsSetups()
 		EndIf
 
+		Local $isGoldFull = False
+		If $farm_name == 'Vaettirs' And GetMapID() == $ID_JAGA_MORAINE And CountSlots(1, _Min($bags_count, 4)) < $inventorySpaceNeeded Then
+			SellItemsToPurveyor()
+			$isGoldFull = GetGoldCharacter() >= $MAX_GOLD_TO_SELL
+		EndIf
+
 		; During pickup, items will be moved to equipment bag (if used) when first 3 bags are full
 		; So bag 5 will always fill before 4 - hence we can count items up to bag 4
-		If (CountSlots(1, _Min($bags_count, 4)) < $inventorySpaceNeeded) Then
+		If $isGoldFull Or CountSlots(1, _Min($bags_count, 4)) < $inventorySpaceNeeded Then
 			InventoryManagementBeforeRun()
 		EndIf
 		; Inventory management did not clean up inventory - we pause
